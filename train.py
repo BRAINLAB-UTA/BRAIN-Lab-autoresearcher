@@ -1,12 +1,13 @@
 """OCD Classification Experiment — agent modifies this file."""
 import numpy as np
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
 from prepare import get_selection_data, cross_validate_model
 
 X, y, feature_names = get_selection_data()
 
-model = RandomForestClassifier(
-    n_estimators=100, class_weight='balanced', random_state=42
+model = LogisticRegression(
+    penalty='l2', C=1.0, class_weight='balanced',
+    max_iter=1000, random_state=42
 )
 
 results = cross_validate_model(model, X, y)
