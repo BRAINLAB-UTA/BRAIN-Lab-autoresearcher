@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 data/
+results.tsv
+decisions.md
+holdout_roc_curve.png

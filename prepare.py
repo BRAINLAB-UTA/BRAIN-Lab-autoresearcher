@@ -9,7 +9,6 @@ import pandas as pd
 from sklearn.model_selection import (
     RepeatedStratifiedKFold,
     StratifiedShuffleSplit,
-    cross_val_score,
 )
 from sklearn.metrics import roc_auc_score, balanced_accuracy_score
 
@@ -130,15 +129,16 @@ def cross_validate_model(estimator, X, y):
         n_splits=5, n_repeats=3, random_state=SEED
     )
 
-    # ROC-AUC scoring
-    auc_scores = cross_val_score(
-        estimator, X, y, cv=cv, scoring="roc_auc", n_jobs=-1, error_score="raise"
+    from sklearn.model_selection import cross_validate as _cross_validate
+
+    scores = _cross_validate(
+        estimator, X, y, cv=cv,
+        scoring=["roc_auc", "balanced_accuracy"],
+        n_jobs=-1, error_score="raise",
     )
 
-    # Balanced accuracy scoring
-    bal_acc_scores = cross_val_score(
-        estimator, X, y, cv=cv, scoring="balanced_accuracy", n_jobs=-1, error_score="raise"
-    )
+    auc_scores = scores["test_roc_auc"]
+    bal_acc_scores = scores["test_balanced_accuracy"]
 
     return {
         "val_auc": float(np.mean(auc_scores)),
@@ -168,23 +168,41 @@ def get_holdout_data():
     return X, y
 
 
-def get_selection_data_no_hc_val():
+def get_sensitivity_data():
     """FOR eval_test.py sensitivity analysis ONLY.
 
-    Returns OCD_train only (no HC_val), for testing whether HC_val
-    early stopping contamination affects results.
-    Returns (X, y, feature_names)
+    Tests whether HC_val early stopping contamination affects results by
+    using HC_test (never seen by DVAE) instead of HC_val.
+
+    Splits HC_test 50/50 into sensitivity_train and sensitivity_eval.
+    Returns:
+        X_train, y_train: HC_test_half1 + OCD_train (two-class training set)
+        X_eval, y_eval: HC_test_half2 + OCD_test (two-class eval set)
     """
     dev_df = _load_deviation_data()
-    ocd_train_ids, _ = _get_ocd_split()
+    hc_test_ids = sorted(_load_subject_ids("processed_control_test.csv"))
+    ocd_train_ids, ocd_test_ids = _get_ocd_split()
 
-    ocd_df = dev_df[dev_df["SubjectID"].isin(ocd_train_ids)].copy()
+    # Split HC_test 50/50 deterministically
+    rng = np.random.RandomState(SEED)
+    hc_test_shuffled = rng.permutation(hc_test_ids).tolist()
+    mid = len(hc_test_shuffled) // 2
+    hc_sens_train = set(hc_test_shuffled[:mid])
+    hc_sens_eval = set(hc_test_shuffled[mid:])
 
-    feature_cols = _get_feature_columns(ocd_df)
-    X = ocd_df[feature_cols].values.astype(np.float32)
-    y = ocd_df["Diagnosis"].values.astype(int)
+    feature_cols = _get_feature_columns(dev_df)
 
-    return X, y, feature_cols
+    train_ids = hc_sens_train | ocd_train_ids
+    train_df = dev_df[dev_df["SubjectID"].isin(train_ids)]
+    X_train = train_df[feature_cols].values.astype(np.float32)
+    y_train = train_df["Diagnosis"].values.astype(int)
+
+    eval_ids = hc_sens_eval | ocd_test_ids
+    eval_df = dev_df[dev_df["SubjectID"].isin(eval_ids)]
+    X_eval = eval_df[feature_cols].values.astype(np.float32)
+    y_eval = eval_df["Diagnosis"].values.astype(int)
+
+    return X_train, y_train, X_eval, y_eval
 
 
 if __name__ == "__main__":
@@ -203,9 +221,9 @@ if __name__ == "__main__":
     print(f"  HC (Diagnosis=0): {(y_hold == 0).sum()}")
     print(f"  OCD (Diagnosis=1): {(y_hold == 1).sum()}")
 
-    X_no_hc, y_no_hc, _ = get_selection_data_no_hc_val()
-    print(f"\nSelection (no HC_val): {X_no_hc.shape[0]} subjects")
-    print(f"  All OCD: {(y_no_hc == 1).sum()}")
+    X_st, y_st, X_se, y_se = get_sensitivity_data()
+    print(f"\nSensitivity train: {X_st.shape[0]} subjects ({(y_st==0).sum()} HC_test_half, {(y_st==1).sum()} OCD_train)")
+    print(f"Sensitivity eval:  {X_se.shape[0]} subjects ({(y_se==0).sum()} HC_test_half, {(y_se==1).sum()} OCD_test)")
 
     ocd_train, ocd_test = _get_ocd_split()
     print(f"\nOCD split: {len(ocd_train)} train / {len(ocd_test)} test")

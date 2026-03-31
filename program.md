@@ -2,25 +2,26 @@
 
 ## Task
 
-Maximize `val_auc` for HC vs OCD classification using deviation scores from a normative DVAE brain imaging pipeline.
+Maximize `val_auc` for HC vs OCD classification using deviation scores from a normative DVAE brain imaging pipeline. The goal is to find how far we can push classification performance using the full set of deviation features.
 
 ## Data Context
 
 - **Features:** 40 z-scored deviation scores (`deviation_mu0`–`deviation_mu19`, `deviation_logvar0`–`deviation_logvar19`) from a VAE trained on healthy controls only
 - **Selection set:** ~157 HC + ~970 OCD (**~14% HC / ~86% OCD** — heavily imbalanced)
 - **Features are already z-normalized** relative to HC training statistics
-- **Signal is expected to be weak** (AUC 0.55–0.65 range). Deviation distributions are nearly identical across HC and OCD. Focus on feature selection and regularization rather than complex architectures. A null result (AUC ~0.50) is scientifically valid — it means deviation scores from this DVAE do not discriminate HC from OCD.
+- **Signal is expected to be weak** (AUC 0.55–0.65 range). Deviation distributions are nearly identical across HC and OCD. A null result (AUC ~0.50) is scientifically valid — it means deviation scores from this DVAE do not discriminate HC from OCD.
 
 ## Rules
 
-1. You may ONLY edit `train.py`. Never edit `prepare.py`, `program.md`, `eval_test.py`, or `decisions.md` format.
+1. You may ONLY edit `train.py`. Never edit `prepare.py`, `program.md`, or `eval_test.py`.
 2. `train.py` MUST print exactly one line matching `val_auc=X.XXXXXX` and one line matching `val_auc_std=X.XXXXXX`.
 3. Use `get_selection_data()` and `cross_validate_model()` from `prepare.py`. Never implement your own data loading or cross-validation.
-4. Never import or call `get_holdout_data()` or `get_selection_data_no_hc_val()`. The holdout set is off-limits.
-5. All feature transformations (PCA, scaling, feature selection) MUST be fitted on training folds only. Use `sklearn.pipeline.Pipeline` (or `imblearn.pipeline.Pipeline` for SMOTE). Never call `.fit()` on the full X before passing to `cross_validate_model()`.
-6. For PyTorch models: subclass `sklearn.base.BaseEstimator` and `sklearn.base.ClassifierMixin`. Implement `get_params()`, `set_params()`, `fit()`, `predict()`, `predict_proba()`. This is required for `cross_val_score` to clone your estimator correctly.
-7. Time limit: 5 minutes per run. If your script takes longer, it is killed.
-8. Only use packages listed in `pyproject.toml`: scikit-learn, xgboost, lightgbm, torch, imbalanced-learn, pandas, numpy, matplotlib.
+4. Never import or call `get_holdout_data()` or `get_sensitivity_data()`. The holdout set is off-limits.
+5. **Use all 40 deviation features.** Do not drop features or do feature selection — the goal is to test how well classifiers can separate HC from OCD given the full deviation profile. Feature engineering that *adds* information (e.g., interaction terms, absolute values as extra columns) is allowed via Pipeline.
+6. All feature transformations (PCA, scaling, added features) MUST be fitted on training folds only. Use `sklearn.pipeline.Pipeline` (or `imblearn.pipeline.Pipeline` for SMOTE). Never call `.fit()` on the full X before passing to `cross_validate_model()`.
+7. For PyTorch models: subclass `sklearn.base.BaseEstimator` and `sklearn.base.ClassifierMixin`. Implement `get_params()`, `set_params()`, `fit()`, `predict()`, `predict_proba()`. This is required for `cross_val_score` to clone your estimator correctly.
+8. Time limit: 5 minutes per run. If your script takes longer, it is killed.
+9. Only use packages listed in `pyproject.toml`: scikit-learn, xgboost, lightgbm, torch, imbalanced-learn, pandas, numpy, matplotlib.
 
 ## Loop Protocol (11-step cycle)
 
@@ -33,76 +34,58 @@ Maximize `val_auc` for HC vs OCD classification using deviation scores from a no
 7. Decision:
    - If `val_auc` > best so far → **KEEP** the commit. Update best.
    - If `val_auc` <= best, script crashed, or timed out → `git reset --hard HEAD~1` to **REVERT**.
-8. Append to `results.tsv` (tab-separated): `experiment_num \t timestamp \t hypothesis \t change_description \t val_auc \t val_auc_std \t kept \t cumulative_best`
-9. **Append to `decisions.md`** using this format:
+8. **After the keep/revert decision**, append to `results.tsv` (tab-separated): `experiment_num \t timestamp \t hypothesis \t change_description \t val_auc \t val_auc_std \t kept \t cumulative_best`. Do NOT `git add` this file — it is gitignored.
+9. **After the keep/revert decision**, append to `decisions.md` using this format. Do NOT `git add` this file — it is gitignored:
    ```
    ## Experiment N: [short title]
    **Hypothesis:** [Why this change should improve AUC — the reasoning, not just the action]
    **Change:** [What was modified in train.py]
    **Result:** val_auc=X.XXXXXX (±Y.YYYYYY) | best=Z.ZZZZZZ | KEPT/REVERTED
-   **Lesson:** [What this result tells us about the data/problem]
+   **Lesson:** [What this result tells us about the data/problem — e.g., "regularization helped → model was overfitting", "RBF SVM worse than linear → decision boundary is likely linear"]
    ```
-10. Check stopping criteria: if **10 consecutive experiments with no improvement** OR **30 total experiments** → STOP and print summary. Otherwise → repeat from step 1. *(Note: these are verification-run limits. For a full run, the user will update to 30 consecutive / 200 total.)*
-11. When stopping: print a final summary of key findings — which model families worked best, which features mattered, what the results suggest about HC vs OCD separability.
+10. Check stopping criteria: if **10 consecutive experiments with no improvement** OR **30 total experiments** → STOP and print summary. If you encounter the **same error 3 times in a row**, STOP and report the error. Otherwise → repeat from step 1. *(Note: these are verification-run limits. For a full run, the user will update to 30 consecutive / 200 total.)*
+11. When stopping: print a final summary of key findings — which model families worked best, what the results suggest about HC vs OCD separability, and what directions remain unexplored.
 
 ## Important: Do NOT pause to ask the human if you should continue. Run the full loop autonomously.
 
-## Experiment Ideas (organized by category)
+## Experiment Strategy
 
-### Feature Selection (try early — signal may be in a subset)
-- mu-only features (20 features): `deviation_mu0`–`deviation_mu19`
-- logvar-only features (20 features): `deviation_logvar0`–`deviation_logvar19`
-- Mutual information-based selection (`SelectKBest` with `mutual_info_classif`)
-- Chi2-based selection (requires non-negative features — use absolute deviations)
-- Recursive Feature Elimination (RFE) with LogReg or RF as base
-- L1-based selection (LogReg with `penalty='l1'`, select non-zero coefficients)
-- Absolute values of deviations as features
-- Per-feature t-test ranking (`SelectKBest` with `f_classif`)
+Follow this phased approach to ensure broad coverage before deep tuning:
 
-### Classical ML
-- LogisticRegression (L1, L2, ElasticNet — vary C from 0.001 to 100, solver='saga')
-- SVM (RBF, linear, poly — vary C and gamma)
-- RandomForest (vary n_estimators 50-500, max_depth None/5/10/20, min_samples_leaf)
-- GradientBoosting (vary n_estimators, learning_rate, max_depth)
-- XGBoost (vary eta, max_depth, subsample, colsample_bytree, scale_pos_weight)
-- LightGBM (vary num_leaves, learning_rate, feature_fraction, is_unbalance=True)
-- AdaBoost (vary n_estimators, learning_rate, base estimator)
-- KNN (vary n_neighbors 3-21, weights='distance', metric)
-- sklearn MLPClassifier (vary hidden_layer_sizes, activation, alpha)
+### Phase 1: Baselines (Experiments 1–5)
+Establish baseline AUC for major classifier families, all with `class_weight='balanced'` (or equivalent):
+- LogisticRegression (L2, default C)
+- SVM linear kernel
+- XGBoost (`scale_pos_weight` for imbalance)
+- LightGBM (`is_unbalance=True`)
+- sklearn MLPClassifier (1 hidden layer)
 
-### Neural Networks (PyTorch)
-- Custom MLPs (2-4 layers, widths 32-256)
-- Dropout 0.1-0.5, batch normalization
-- LeakyReLU, GELU, SiLU activations
-- AdamW with weight decay 1e-4 to 1e-2
-- Learning rate schedules (cosine annealing, step decay)
-- Early stopping on validation loss
-- Must wrap in sklearn-compatible class (see Rule 6)
+The initial RF baseline (experiment 0) is already committed.
 
-### Feature Engineering (via Pipeline — fit on train folds only!)
-- PCA (vary n_components 5-30)
-- Interaction terms: mu_i × logvar_i for same dimension (20 extra features)
-- L2 norm of full deviation vector as additional feature
-- Polynomial features (degree 2, on selected features only — avoid explosion)
-- StandardScaler before certain models (SVM, KNN, neural networks)
+### Phase 2: Tune the best direction (Experiments 6–15)
+Take the top 2–3 performers from Phase 1 and tune hyperparameters:
+- **Regularization strength** (C, alpha, learning_rate, max_depth) — this matters most with 40 features and ~1100 subjects
+- **Class imbalance handling** (class_weight, scale_pos_weight, SMOTE via `imblearn.pipeline.Pipeline`)
+- **Model-specific knobs** (n_estimators, num_leaves, subsample, colsample_bytree, etc.)
 
-### Ensembles
-- VotingClassifier combining top models (soft voting)
-- StackingClassifier with LogReg meta-learner
-- Blending predictions from different feature subsets
+### Phase 3: Architectures and ensembles (Experiments 16–25)
+- GradientBoosting variants with different depth/rate combos
+- sklearn MLPClassifier with varying architectures (2–3 layers, different widths)
+- PyTorch MLPs with dropout, batch norm, weight decay
+- VotingClassifier or StackingClassifier combining top models
 
-### Class Imbalance Handling
-- `class_weight='balanced'` (baseline approach)
-- SMOTE via `imblearn.pipeline.Pipeline` (careful: apply within CV folds only)
-- `scale_pos_weight` for XGBoost/LightGBM
-- Threshold optimization (find optimal probability threshold for classification)
+### Phase 4: Feature augmentation (Experiments 26–30)
+Only if there's still headroom:
+- Add interaction terms (mu_i × logvar_i) as extra columns alongside originals
+- Add absolute deviation values as extra columns
+- PCA as preprocessing (keep all 40 dims but rotate)
+- StandardScaler before distance-based models (SVM RBF, KNN)
 
 ## Tips
 
-- Start simple (LogReg, RF baselines), then explore.
 - With ~14% HC / ~86% OCD and 40 features, **regularization and class weighting are critical**.
-- Try feature selection early — the signal may be concentrated in a few features.
-- Gradient boosting (XGBoost, LightGBM) often excels on tabular data at this scale.
-- If a direction looks promising (e.g., L1-selected features), do fine-grained tuning in that neighborhood.
+- Gradient boosting (XGBoost, LightGBM) often excels on tabular data at this sample/feature ratio.
+- If a direction looks promising, do fine-grained tuning in that neighborhood before moving on.
 - Don't waste experiments on tiny hyperparameter tweaks — make meaningful, hypothesis-driven changes.
 - The `decisions.md` lessons are your memory between experiments. Read them before proposing the next change.
+- If AUC is near 0.50 after Phase 1, the signal is very weak — note this in your summary rather than spending all 30 experiments trying to squeeze noise.
