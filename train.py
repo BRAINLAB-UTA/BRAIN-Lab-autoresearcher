@@ -6,7 +6,7 @@ from prepare import get_selection_data, cross_validate_model
 X, y, feature_names = get_selection_data()
 
 model = LogisticRegression(
-    C=1.0, l1_ratio=0.5, solver='saga',
+    C=1.0, l1_ratio=0.8, solver='saga',
     class_weight='balanced',
     max_iter=2000, random_state=42
 )
