@@ -3,4 +3,4 @@ __pycache__/
 data/
 results.tsv
 decisions.md
-holdout_roc_curve.png
+*.png
