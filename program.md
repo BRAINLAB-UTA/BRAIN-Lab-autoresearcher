@@ -1,8 +1,16 @@
-# OCD Classification: Autonomous Experimentation Loop
+# Autonomous Experimentation Loop
 
 ## Task
 
 Maximize `val_auc` for HC vs OCD classification using deviation scores from a normative DVAE brain imaging pipeline. The goal is to find how far we can push classification performance using the full set of deviation features.
+
+## Phase 0: Research Context & Baselines
+
+Before running any experiments:
+
+1. **Read `research_context.md`** (provided by the researcher). This contains domain knowledge, expected performance ranges, and ML priors for this problem. It is a reference document — read it, do not modify it. If `data/papers/` contains PDFs, read those too.
+
+2. **Run baselines first** (Experiments 0–2). Establish the floor and a strong simple baseline before tuning. Note the observed `val_auc_std` — this is your noise reference.
 
 ## Data Context
 
@@ -27,24 +35,29 @@ Maximize `val_auc` for HC vs OCD classification using deviation scores from a no
 
 1. Read `train.py`, `results.tsv`, and `decisions.md` (if they exist) to understand current state and what has been learned so far.
 2. **Formulate a hypothesis:** State WHY a specific change should improve AUC, grounded in what previous experiments revealed.
-3. Edit `train.py` with the change.
-4. `git add train.py && git commit` with a multi-line message: first line = short description, body = hypothesis and reasoning.
-5. Run: `timeout 300 uv run train.py 2>&1` — capture stdout+stderr.
-6. Parse `val_auc=` and `val_auc_std=` from stdout.
-7. Decision:
+3. **Information gain check (MANDATORY).** Before editing, write:
+   - "If this works, I learn: ___"
+   - "If this fails, I learn: ___"
+   If both answers are "nothing new" or "confirms what I already know" → **skip this experiment** and go back to step 2 with a different idea. This is the most important rule in the protocol.
+4. Edit `train.py` with the change.
+5. `git add train.py && git commit` with a multi-line message: first line = short description, body = hypothesis and reasoning.
+6. Run: `uv run train.py 2>&1 | tail -20` — capture the metric and any errors without flooding context.
+7. Parse `val_auc=` and `val_auc_std=` from stdout.
+8. Decision:
    - If `val_auc` > best so far → **KEEP** the commit. Update best.
    - If `val_auc` <= best, script crashed, or timed out → `git reset --hard HEAD~1` to **REVERT**.
-8. **After the keep/revert decision**, append to `results.tsv` (tab-separated): `experiment_num \t timestamp \t hypothesis \t change_description \t val_auc \t val_auc_std \t kept \t cumulative_best`. Do NOT `git add` this file — it is gitignored.
-9. **After the keep/revert decision**, append to `decisions.md` using this format. Do NOT `git add` this file — it is gitignored:
-   ```
-   ## Experiment N: [short title]
-   **Hypothesis:** [Why this change should improve AUC — the reasoning, not just the action]
-   **Change:** [What was modified in train.py]
-   **Result:** val_auc=X.XXXXXX (±Y.YYYYYY) | best=Z.ZZZZZZ | KEPT/REVERTED
-   **Lesson:** [What this result tells us about the data/problem — e.g., "regularization helped → model was overfitting", "RBF SVM worse than linear → decision boundary is likely linear"]
-   ```
-10. Check stopping criteria: if **10 consecutive experiments with no improvement** OR **30 total experiments** → STOP and print summary. If you encounter the **same error 3 times in a row**, STOP and report the error. Otherwise → repeat from step 1. *(Note: these are verification-run limits. For a full run, the user will update to 30 consecutive / 200 total.)*
-11. When stopping: print a final summary of key findings — which model families worked best, what the results suggest about HC vs OCD separability, and what directions remain unexplored.
+9. **After the keep/revert decision**, append to `results.tsv` (tab-separated): `experiment_num \t timestamp \t hypothesis \t change_description \t val_auc \t val_auc_std \t kept \t cumulative_best`. Do NOT `git add` this file — it is gitignored.
+10. **After the keep/revert decision**, append to `decisions.md` using this format. Do NOT `git add` this file — it is gitignored:
+    ```
+    ## Experiment N: [short title]
+    **Hypothesis:** [Why this change should improve AUC — the reasoning, not just the action]
+    **Info gain:** [If works, I learn: ___ / If fails, I learn: ___]
+    **Change:** [What was modified in train.py]
+    **Result:** val_auc=X.XXXXXX (±Y.YYYYYY) | best=Z.ZZZZZZ | KEPT/REVERTED
+    **Lesson:** [What this result tells us about the data/problem]
+    ```
+11. Check stopping criteria: if **10 consecutive experiments with no improvement** OR **30 total experiments** → STOP and print summary. If you encounter the **same error 3 times in a row**, STOP and report the error. Otherwise → repeat from step 1. *(Note: these are verification-run limits. For a full run, the user will update to 30 consecutive / 200 total.)*
+12. When stopping: print a final summary of key findings — which model families worked best, what the results suggest about HC vs OCD separability, and what directions remain unexplored.
 
 ## Important: Do NOT pause to ask the human if you should continue. Run the full loop autonomously.
 

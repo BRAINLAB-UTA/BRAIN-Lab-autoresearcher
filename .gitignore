@@ -3,4 +3,5 @@ __pycache__/
 data/
 results.tsv
 decisions.md
+research_context.md
 *.png
